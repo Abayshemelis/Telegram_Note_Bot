@@ -451,24 +451,35 @@ def create_app(
     async def lifespan(app: FastAPI):
         if owns_db:
             await asyncio.to_thread(db.open)
+        init_task: asyncio.Task | None = None
         if owns_bot:
-            for attempt in range(3):
-                try:
-                    await telegram_bot.initialize()
-                    break
-                except Exception as exc:
-                    if attempt == 2:
+            # At boot the network (DNS) is often not ready yet, so keep
+            # retrying in the background instead of giving up after a few
+            # seconds and serving requests with a half-initialized bot.
+            async def initialize_bot() -> None:
+                delay = 2.0
+                while True:
+                    try:
+                        await telegram_bot.initialize()
+                        logger.info("Telegram bot client initialized for web server.")
+                        return
+                    except Exception as exc:
                         logger.warning(
-                            "Bot initialize failed during web startup: %s. Continuing anyway.",
+                            "Bot initialize failed during web startup: %s. Retrying in %.0fs.",
                             exc,
+                            delay,
                         )
-                    else:
-                        await asyncio.sleep(1)
+                        await asyncio.sleep(delay)
+                        delay = min(delay * 2, 60.0)
+
+            init_task = asyncio.create_task(initialize_bot())
         app.state.database = db
         app.state.bot = telegram_bot
         try:
             yield
         finally:
+            if init_task is not None and not init_task.done():
+                init_task.cancel()
             if owns_bot:
                 try:
                     await telegram_bot.shutdown()

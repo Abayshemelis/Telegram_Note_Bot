@@ -25,6 +25,14 @@ def load_config() -> Config:
     bot_token = os.getenv("BOT_TOKEN", "").strip()
     database_url = os.getenv("DATABASE_URL", "").strip()
     mini_app_url = os.getenv("MINI_APP_URL", "").strip() or None
+    # On Render, the service's public URL is provided automatically. Prefer it
+    # when MINI_APP_URL is unset or still points at a temporary local tunnel.
+    render_url = os.getenv("RENDER_EXTERNAL_URL", "").strip() or None
+    if render_url and (
+        not mini_app_url
+        or (urlparse(mini_app_url).hostname or "").endswith(("trycloudflare.com", "lhr.life"))
+    ):
+        mini_app_url = render_url
     raw_admin_ids = os.getenv("ADMIN_IDS", "")
     ai_provider = os.getenv("AI_PROVIDER", "").strip().lower() or None
     ai_provider_url = os.getenv("AI_PROVIDER_URL", "").strip() or None
